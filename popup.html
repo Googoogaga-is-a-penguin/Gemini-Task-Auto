@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Gemini Task Auto</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="wrap">
+    <header class="head">
+      <div class="brand">
+        <img src="icons/icon48.png" alt="Logo" />
+        <div>
+          <h1>Gemini Task Auto</h1>
+          <div id="subInfo" class="sub">Mode: review</div>
+        </div>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="enabledToggle" />
+        <span class="slider"></span>
+      </label>
+    </header>
+
+    <div id="statusBar" class="status off">Disabled — manual approval active</div>
+
+    <div class="stats">
+      <div class="stat"><span class="k">Sessions</span><strong id="sessCount">0</strong></div>
+      <div class="stat"><span class="k">Flagged</span><strong id="flagCount">0</strong></div>
+      <div class="stat"><span class="k">Audit</span><strong id="auditCount">0</strong></div>
+    </div>
+
+    <div class="row">
+      <label for="modeSelect">Mode</label>
+      <select id="modeSelect">
+        <option value="review">AI Review (API)</option>
+        <option value="direct">Direct Auto-Allow</option>
+      </select>
+    </div>
+
+    <div class="actions">
+      <button id="scanNowBtn" class="btn secondary">Scan Now</button>
+      <button id="openDashBtn" class="btn primary">Open Dashboard</button>
+    </div>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

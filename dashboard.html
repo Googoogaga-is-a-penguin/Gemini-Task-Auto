@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gemini Task Auto — Dashboard</title>
+  <link rel="stylesheet" href="dashboard.css" />
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <img src="icons/icon48.png" alt="Logo" />
+      <div>
+        <h1>Gemini Task Auto — Dashboard</h1>
+        <div class="sub">Real-time Chrome Extension monitor for flagged Gemini tasks</div>
+      </div>
+      <span id="statusPill" class="pill">Disabled</span>
+      <span id="modePill" class="pill">review · opencode_go</span>
+    </div>
+    <div class="controls">
+      <button id="toggleBtn" class="success">Enable Auto-Monitor</button>
+      <button id="scanBtn" class="primary">Scan Now</button>
+      <button id="testApiBtn">Test LLM API</button>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="active" data-tab="overview">Overview & Sessions</button>
+    <button data-tab="settings">API & Safety Settings</button>
+    <button data-tab="audit">Audit Log</button>
+  </nav>
+
+  <main>
+    <section id="tab-overview" class="tab-panel active">
+      <div class="grid">
+        <div class="card">
+          <h2>Pending Confirmation & Manual Override</h2>
+          <div id="pendingBox" class="muted">No pending Allow confirmation detected on the active Gemini tab.</div>
+          <div class="row">
+            <button id="approveBtn" class="success">Approve (Click 允许/Allow)</button>
+            <button id="cancelBtn" class="danger">Cancel / Deny</button>
+          </div>
+          <div class="row">
+            <input id="steerInput" placeholder="Send a manual steering prompt to the active Gemini session..." />
+            <button id="steerBtn" class="primary">Send Steer</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Gemini Sidebar Sessions</h2>
+          <p id="scanMeta" class="muted">Last scan: never</p>
+          <div id="sessionsList" class="sessions-list">
+            <span class="muted">Open https://gemini.google.com/app to sync sidebar sessions.</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-settings" class="tab-panel">
+      <div class="grid">
+        <div class="card">
+          <h2>Behavior & Safety Policy</h2>
+          <label class="field">Operating Mode
+            <select id="cfgMode">
+              <option value="review">review — Call LLM API first (approve / steer / reject)</option>
+              <option value="direct">direct — Auto-click 允许/Allow without LLM API</option>
+            </select>
+          </label>
+          <div class="row">
+            <label class="field flex1">Poll Interval (ms) <input id="cfgPollMs" type="number" min="1000" step="500" /></label>
+            <label class="field flex1">Click Delay (ms) <input id="cfgDelayMs" type="number" min="0" step="100" /></label>
+          </div>
+          <label class="field">Max Auto-Approve Risk (review mode)
+            <select id="cfgMaxRisk">
+              <option value="low">low (recommended)</option>
+              <option value="medium">medium</option>
+            </select>
+          </label>
+          <label class="check"><input type="checkbox" id="cfgDryRun" /> Dry Run (log & toast only, do not click)</label>
+          <label class="check"><input type="checkbox" id="cfgCancelSteer" /> Click Cancel/Deny before sending a steering prompt</label>
+          <label class="check"><input type="checkbox" id="cfgToast" /> Show on-page toast notification</label>
+          <label class="check"><input type="checkbox" id="cfgFailOpen" /> Fail-open on API error (unsafe — keep unchecked)</label>
+          <label class="field">Custom Safety Rules (one per line)
+            <textarea id="cfgRules" rows="4"></textarea>
+          </label>
+          <label class="field">Allow Button Labels (comma-separated)
+            <input id="cfgAllowLabels" />
+          </label>
+        </div>
+
+        <div class="card">
+          <h2>LLM API Configuration</h2>
+          <label class="field">Active Safety Reviewer Provider
+            <select id="cfgProvider">
+              <option value="opencode_go">OpenCode Go Subscription (opencode.ai/zen/go/v1)</option>
+              <option value="openai_compatible">User API Key — OpenAI Chat Completions API</option>
+            </select>
+          </label>
+
+          <div class="subcard">
+            <h3>1. OpenCode Go Subscription</h3>
+            <label class="field">OpenCode Go API Key <input id="ocKey" type="password" placeholder="Get from opencode.ai/auth" /></label>
+            <label class="field">Base URL <input id="ocUrl" placeholder="https://opencode.ai/zen/go/v1" /></label>
+            <label class="field">Model ID (bare ID, e.g. kimi-k2.7-code, deepseek-v4-pro) <input id="ocModel" /></label>
+            <label class="field">Session Header (x-opencode-session) <input id="ocSession" /></label>
+          </div>
+
+          <div class="subcard">
+            <h3>2. OpenAI-Compatible Chat Completions API</h3>
+            <label class="field">API Key <input id="oaiKey" type="password" placeholder="sk-..." /></label>
+            <label class="field">Base URL <input id="oaiUrl" placeholder="https://api.openai.com/v1" /></label>
+            <label class="field">Model <input id="oaiModel" placeholder="gpt-4o-mini" /></label>
+          </div>
+
+          <button id="saveBtn" class="primary">Save All Settings</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-audit" class="tab-panel">
+      <div class="card">
+        <div class="row between">
+          <h2>Audit Log</h2>
+          <button id="clearAuditBtn" class="danger">Clear Log</button>
+        </div>
+        <table>
+          <thead>
+            <tr><th>Time</th><th>Session</th><th>Outcome</th><th>AI Verdict</th><th>Details</th></tr>
+          </thead>
+          <tbody id="auditBody">
+            <tr><td colspan="5" class="muted">No audit entries yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast"></div>
+  <script src="dashboard.js"></script>
+</body>
+</html>

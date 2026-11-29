@@ -1,94 +1,37 @@
-# Gemini Task Guardian
+# Gemini Task Auto
 
-A local **Playwright** automation tool with a built-in **Web Dashboard** (`http://127.0.0.1:8765`) and **Live DOM Inspector**. It monitors your `gemini.google.com` session list for tasks waiting on an **Allow** confirmation, switches to the session automatically, and either:
+一个基于 **Chrome Manifest V3** 的浏览器扩展，内置完整本地 Dashboard，专门针对 `gemini.google.com` 的真实 DOM 结构，自动发现侧边栏带有待审批标记（`flag`）的任务会话、切换进入会话，并通过 **AI 安全审查**（支持 **OpenCode Go** 订阅与 **OpenAI 兼容 Chat Completions API**）决定自动点击 **允许 / Allow**、发送纠偏提示词（Steer）或留给人工处理。
 
-1. **AI Safety Review & Steering (`mode: "review"`, default)** — Sends the pending confirmation card and recent conversation context to an LLM reviewer API first to judge whether the operation is genuinely safe, then:
-   - **`approve`**: clicks **Allow** so Gemini continues uninterrupted (subject to `max_auto_approve_risk`),
-   - **`steer`**: cancels the risky action and sends a steering prompt into the Gemini chat input to redirect the task safely, or
-   - **`reject`**: leaves the action unapproved for human review (also the fail-safe default on any API error).
-2. **Direct Auto-Allow (`mode: "direct"`)** — Automatically clicks **Allow** on pending confirmations without making an LLM API call.
+## 精确匹配的 Gemini 真实 DOM 结构
 
-## Local Web Dashboard
+- **侧边栏会话列表**：`gem-nav-list-item[data-test-id="conversation"]`（读取 `data-conversation-id`、`.title-text` 和 `a[href*="/app/"]`）
+- **待审批任务标记**：会话内的 `mat-icon[fonticon="flag"], mat-icon[data-mat-icon-name="flag"]`（位于 `<remy-goal-status-badge>` 内）
+- **允许按钮**：`gem-button.primary-button button`（匹配文本 `允许` / `Allow` 等可配置标签，同时识别同容器内的取消/拒绝按钮）
 
-Launch the local dashboard after signing in:
+## 核心功能
 
-```bash
-gemini-guardian web
-# Open http://127.0.0.1:8765
-```
+1. **自动发现并切换 Flag 会话**：开启后定期扫描左侧会话列表，发现带 `flag` 图标的非当前会话时自动点击切换。
+2. **双模式审批**：
+   - **`review` 模式（默认）**：由扩展后台 Service Worker 调用 LLM API 审查确认卡片与最近上下文，返回结构化 JSON 决策：
+     - `approve`（且风险不超过 `maxAutoApproveRisk`）：自动点击 **允许 / Allow**；
+     - `steer`：先点击取消/拒绝（可配置），再自动向 Gemini 输入框发送纠偏指令；
+     - `reject`（或 API 异常时的默认 fail-safe）：不点击，留给人工处理并记录审计日志。
+   - **`direct` 模式**：不调用 API，延迟后直接点击 **允许 / Allow**。
+3. **两种 LLM API 配置方式**：
+   - **OpenCode Go 订阅**：默认端点 `https://opencode.ai/zen/go/v1/chat/completions`，自动附带 `x-opencode-session` 请求头并自动去除 `opencode-go/` 模型前缀（如 `kimi-k2.7-code`、`deepseek-v4-pro`）。
+   - **OpenAI 兼容 Chat Completions API**：自定义 `API Key`、`Base URL`（默认 `https://api.openai.com/v1`）和 `Model`。
+4. **工具栏 Popup + 完整 Dashboard**：点击扩展图标可快速开关与切换模式，点击 **Open Dashboard** 打开完整面板，实时查看会话列表、Flag 状态、手动审批/纠偏、API 测试和审计日志。
 
-Dashboard tabs:
-- **Overview & Sessions**: Start/Pause the watcher, trigger an immediate poll, view discovered Gemini sessions (with attention badges) and jump to any session, inspect any pending confirmation card + AI verdict, or manually Approve / Cancel / Send a Steering Prompt.
-- **Live DOM Inspector**: Captures real sidebar links, visible buttons (regular DOM + Shadow DOM), `data-test-id` / `aria-label` attributes, sibling buttons, and composer elements from your open Gemini tab so you can calibrate exact selectors if Google updates the UI.
-- **Settings & Selectors**: Switch between `opencode_go` and `openai_compatible`, change models/URLs, edit custom safety rules, and save calibrated CSS selectors directly to `config.yaml`.
-- **Audit Log**: Live view of every recorded decision from `logs/audit.jsonl`.
+## 安装与使用
 
-## Supported LLM API Providers
-
-### 1. OpenCode Go Subscription (`provider: "opencode_go"`)
-Uses your [OpenCode Go](https://opencode.ai/console/go) subscription key via OpenCode's OpenAI-compatible Chat Completions endpoint (`https://opencode.ai/zen/go/v1/chat/completions`), automatically sending a stable `x-opencode-session` header and normalizing bare model IDs (`kimi-k2.7-code`, `kimi-k2.6`, `deepseek-v4-pro`, `glm-5`, `minimax-m3`).
-
-```yaml
-llm:
-  provider: "opencode_go"
-  opencode_go:
-    api_key: "${OPENCODE_GO_API_KEY}"   # Get from https://opencode.ai/auth
-    base_url: "https://opencode.ai/zen/go/v1"
-    model: "kimi-k2.7-code"
-    session_id: "gemini-task-guardian-v1"
-```
-
-### 2. User-Provided OpenAI Chat Completions API (`provider: "openai_compatible"`)
-Works with OpenAI or any OpenAI-compatible Chat Completions provider (OpenRouter, DeepSeek, Ollama, vLLM, etc.).
-
-```yaml
-llm:
-  provider: "openai_compatible"
-  openai_compatible:
-    api_key: "${OPENAI_API_KEY}"
-    base_url: "https://api.openai.com/v1"
-    model: "gpt-4o-mini"
-```
-
-## Quick Start
-
-```bash
-python -m venv .venv
-source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -e .
-playwright install chromium
-
-# 1. Generate config.yaml and .env
-gemini-guardian init
-
-# 2. Add OPENCODE_GO_API_KEY or OPENAI_API_KEY to .env, then test your API
-gemini-guardian test-api
-
-# 3. Sign in to gemini.google.com once (saves persistent profile)
-gemini-guardian login
-
-# 4. Launch the local Web Dashboard (or run CLI-only with `gemini-guardian run`)
-gemini-guardian web
-```
-
-You can also attach to an existing Chrome browser launched with `--remote-debugging-port=9222`:
-
-```bash
-gemini-guardian web --cdp-url http://127.0.0.1:9222
-```
-
-## Calibrating Selectors Against Your Live Gemini DOM
-
-If Gemini changes its DOM or uses different labels/badges in your locale:
-1. Open the **Live DOM Inspector** tab in `http://127.0.0.1:8765` (or run `gemini-guardian inspect` in the terminal) while a Gemini task or confirmation card is open.
-2. Copy the real `data-test-id` / CSS selector for the sidebar items, attention badges, or Allow/Cancel buttons into the **Settings & Selectors** tab (or `selectors:` in `config.yaml`).
-3. Exact selectors in `selectors.allow_buttons` are always evaluated **before** label heuristics.
-
-## Running Tests
-
-```bash
-PYTHONPATH=src python -m unittest discover -s tests -v
-```
+1. 拉取仓库：
+   ```bash
+   git clone https://github.com/itheamyvalgulious/Gemini-Task-Auto.git
+   ```
+2. 在 Chrome 地址栏打开 `chrome://extensions/`，开启右上角 **开发者模式**。
+3. 点击 **加载已解压的扩展程序（Load unpacked）**，直接选择 `Gemini-Task-Auto` 根目录。
+4. 点击工具栏扩展图标 → **Open Dashboard** → 在 **API & Safety Settings** 中填入你的 OpenCode Go 或 OpenAI 兼容 API Key 并点击 **Test LLM API** 验证。
+5. 保持一个已登录的 `https://gemini.google.com/app` 标签页打开，启用开关即可运行。
 
 ## License
 
