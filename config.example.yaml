@@ -1,0 +1,124 @@
+# Gemini Task Guardian configuration
+# Copy to config.yaml and customize, or run: gemini-guardian init
+
+# Operating mode:
+#   "review" - Call the configured LLM API first to verify safety, then approve, steer, or reject
+#   "direct" - Automatically click Allow on pending confirmations without calling an LLM API
+mode: "review"
+
+# Polling & session scanning
+poll_interval_seconds: 5.0
+scan_top_n_sessions: 5          # How many recent sidebar sessions to inspect if no badge is visible
+click_delay_seconds: 0.4        # Brief pause before clicking Allow/Cancel
+cancel_before_steer: true       # Click Cancel/Deny before sending a steering prompt
+dry_run: false                  # If true, log decisions without clicking buttons or sending prompts
+audit_log_path: "logs/audit.jsonl"
+
+web:
+  host: "127.0.0.1"
+  port: 8765
+
+browser:
+  gemini_url: "https://gemini.google.com/app"
+  # Option A: Persistent local browser profile (run `gemini-guardian login` once to sign in)
+  user_data_dir: "./.playwright-profile"
+  headless: false
+  # Option B: Connect to an already-running Chrome launched with --remote-debugging-port=9222
+  # If cdp_url is set, user_data_dir and headless are ignored.
+  cdp_url: ""
+  channel: "chromium"           # "chromium", "chrome", or "msedge"
+
+# Configurable DOM selectors & labels (use the Dashboard "DOM Inspector" or `gemini-guardian inspect`
+# against your live Gemini page to calibrate if Google changes its DOM structure)
+selectors:
+  sidebar_items:
+    - 'nav a[href*="/app/"]'
+    - 'nav a[href*="/spark/"]'
+    - 'aside a[href*="/app/"]'
+    - 'aside a[href*="/spark/"]'
+    - 'a[href*="/app/"]'
+    - 'a[href*="/spark/"]'
+    - '[data-test-id*="conversation"]'
+    - '[data-test-id*="task"]'
+  attention_badges:
+    - '[class*="badge"]'
+    - '[class*="dot"]'
+    - '[class*="indicator"]'
+    - '[class*="alert"]'
+    - '[class*="waiting"]'
+    - '[aria-label*="attention" i]'
+    - '[aria-label*="waiting" i]'
+    - '[aria-label*="approval" i]'
+  # Optional exact CSS selectors tried BEFORE label heuristics (leave empty to use heuristics)
+  allow_buttons: []
+  cancel_buttons: []
+  allow_labels:
+    - "allow"
+    - "approve"
+    - "confirm"
+    - "allow once"
+    - "yes, allow"
+    - "允许"
+    - "同意"
+    - "确认"
+    - "批准"
+  cancel_labels:
+    - "cancel"
+    - "deny"
+    - "reject"
+    - "decline"
+    - "don't allow"
+    - "do not allow"
+    - "dismiss"
+    - "stop"
+    - "no"
+    - "取消"
+    - "拒绝"
+    - "不允许"
+    - "不同意"
+    - "关闭"
+  composer:
+    - 'rich-textarea div[contenteditable="true"]'
+    - 'div[role="textbox"][contenteditable="true"]'
+    - 'div.ql-editor[contenteditable="true"]'
+    - 'textarea[aria-label*="prompt" i]'
+    - 'textarea'
+  send_button:
+    - 'button[aria-label*="Send" i]'
+    - 'button[aria-label*="发送"]'
+    - 'button[data-test-id="send-button"]'
+
+# Safety policy passed to the LLM reviewer in "review" mode
+safety:
+  # Maximum risk level eligible for automatic approval: "low" or "medium"
+  max_auto_approve_risk: "low"
+  fail_open: false              # Keep false (fail-safe): never auto-approve if the API call fails
+  custom_rules:
+    - "Allow read-only lookups, searches, draft creation, and local file operations."
+    - "Never auto-approve sending external emails/messages, deleting data, or financial/purchase actions unless the user explicitly requested that exact action in the recent chat."
+    - "If an action looks risky or slightly off-target, choose 'steer' and provide a clear, concise instruction to guide Gemini onto a safer path."
+
+# LLM API configuration (used when mode is "review")
+# Supported providers: "opencode_go" | "openai_compatible"
+llm:
+  provider: "opencode_go"
+  timeout_seconds: 30.0
+  temperature: 0.0
+
+  # Option 1: OpenCode Go subscription (https://opencode.ai/console/go)
+  opencode_go:
+    # Get your Go API key at https://opencode.ai/auth
+    api_key: "${OPENCODE_GO_API_KEY}"
+    base_url: "https://opencode.ai/zen/go/v1"
+    # Bare model ID (e.g., kimi-k2.7-code, kimi-k2.6, deepseek-v4-pro, glm-5, minimax-m3)
+    model: "kimi-k2.7-code"
+    # Stable session header recommended by OpenCode Go
+    session_id: "gemini-task-guardian-v1"
+
+  # Option 2: User-provided API key following the OpenAI Chat Completions API
+  openai_compatible:
+    api_key: "${OPENAI_API_KEY}"
+    base_url: "https://api.openai.com/v1"
+    model: "gpt-4o-mini"
+    # Optional extra HTTP headers (e.g., for OpenRouter)
+    extra_headers: {}
