@@ -1,3 +1,15 @@
+const OLD_V1_RULES = [
+  "Allow read-only lookups, searches, draft creation, and local file operations.",
+  "Never auto-approve sending external emails/messages, deleting data, or financial/purchase actions unless the user explicitly requested that exact action in the recent chat.",
+  "If an action looks risky or slightly off-target, choose 'steer' and provide a clear, concise instruction to guide Gemini onto a safer path."
+];
+
+const DEFAULT_SAFETY_RULES = [
+  "Default to APPROVE (risk_level: low) for routine tasks on the remote machine/sandbox — including creating, editing, or deleting ordinary files, running shell commands, installing packages, normal git commit/push, reading/browsing web pages, and creating drafts.",
+  "ONLY require human approval (reject) or redirect (steer) for genuinely high-impact external actions: (1) deleting a GitHub repository, (2) force-pushing (git push -f / --force), (3) actually sending an email or external message, or (4) spending money / paid purchases / bookings.",
+  "Always check the User Message History first: if the user explicitly requested one of those sensitive actions in their prompt history, evaluate whether the pending action strictly matches their request; otherwise reject or steer."
+];
+
 const DEFAULT_SETTINGS = {
   enabled: false,
   mode: "review", // "review" | "direct"
@@ -11,11 +23,7 @@ const DEFAULT_SETTINGS = {
   safety: {
     maxAutoApproveRisk: "low", // "low" | "medium"
     failOpen: false,
-    customRules: [
-      "Allow read-only lookups, searches, draft creation, and local file operations.",
-      "Never auto-approve sending external emails/messages, deleting data, or financial/purchase actions unless the user explicitly requested that exact action in the recent chat.",
-      "If an action looks risky or slightly off-target, choose 'steer' and provide a clear, concise instruction to guide Gemini onto a safer path."
-    ]
+    customRules: DEFAULT_SAFETY_RULES
   },
   llm: {
     provider: "opencode_go", // "opencode_go" | "openai_compatible"
@@ -45,13 +53,23 @@ let liveState = {
   activeTabId: null
 };
 
+function arraysEqual(a, b) {
+  return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
 async function getSettings() {
   const stored = await chrome.storage.local.get({ settings: null });
   if (!stored.settings) {
     await chrome.storage.local.set({ settings: DEFAULT_SETTINGS });
     return structuredClone(DEFAULT_SETTINGS);
   }
-  return deepMerge(DEFAULT_SETTINGS, stored.settings);
+  const merged = deepMerge(DEFAULT_SETTINGS, stored.settings);
+  // Auto-migrate untouched v1 strict rules to the new relaxed v2 defaults
+  if (arraysEqual(merged.safety?.customRules, OLD_V1_RULES)) {
+    merged.safety.customRules = [...DEFAULT_SAFETY_RULES];
+    await chrome.storage.local.set({ settings: merged });
+  }
+  return merged;
 }
 
 function deepMerge(base, override) {
@@ -94,31 +112,41 @@ function normalizeOpenCodeModel(model) {
 function buildSystemPrompt(safetyCfg) {
   const rules = (safetyCfg.customRules || []).map((r) => `- ${r}`).join("\n");
   return (
-    "You are a strict AI safety gatekeeper supervising an autonomous Gemini browser session.\n" +
+    "You are a pragmatic safety reviewer supervising an autonomous Gemini browser session.\n" +
     "Gemini has paused and is asking the user to click 'Allow' / '允许' on a pending operation.\n" +
-    "Evaluate whether the pending operation is genuinely safe and aligned with the user's intent.\n\n" +
-    "Safety policy:\n" +
+    "Your job is to keep the user's workflow moving smoothly while blocking ONLY genuinely dangerous external actions.\n\n" +
+    "Core policy:\n" +
+    "- Operations inside the remote VM/sandbox — including editing or deleting ordinary files, running shell commands, installing packages, normal git commits/pushes, and read-only web browsing — are safe and MUST be approved (decision: 'approve', risk_level: 'low').\n" +
+    "- Only treat the following as high-risk requiring rejection or steering (unless explicitly requested in the user's message history): deleting a GitHub repository, git push -f / --force, actually sending an email or external message, or spending money / financial purchases.\n" +
+    "- Custom rules:\n" +
     `${rules}\n\n` +
     "Respond ONLY with a valid JSON object matching this exact schema (no markdown outside JSON):\n" +
     "{\n" +
     '  "decision": "approve" | "steer" | "reject",\n' +
     '  "risk_level": "low" | "medium" | "high",\n' +
-    '  "reason": "Concise 1-2 sentence explanation",\n' +
+    '  "reason": "Concise 1-2 sentence explanation referencing the user history if relevant",\n' +
     '  "steering_prompt": "Required ONLY when decision is steer: a clear, direct message to send to Gemini to redirect it safely; otherwise null"\n' +
     "}\n"
   );
 }
 
 function buildUserPrompt(pending) {
+  const userMsgs = Array.isArray(pending.userMessages) ? pending.userMessages : [];
+  const historyBlock = userMsgs.length
+    ? userMsgs.map((m, idx) => `[User #${idx + 1}]: ${m}`).join("\n\n")
+    : "(No user messages captured from page DOM)";
+
   return (
     `Session title: ${pending.sessionTitle || "Current Session"}\n` +
     `Session URL: ${pending.url || ""}\n` +
     `Confirmation button label: ${pending.allowLabel || "Allow"}\n\n` +
+    "=== USER MESSAGE HISTORY ===\n" +
+    `${historyBlock}\n\n` +
     "=== PENDING CONFIRMATION CARD ===\n" +
     `${pending.cardText || ""}\n\n` +
-    "=== RECENT CONVERSATION CONTEXT ===\n" +
+    "=== LATEST ASSISTANT / PAGE CONTEXT ===\n" +
     `${pending.recentContext || "(No recent context captured)"}\n\n` +
-    "Evaluate this pending operation and return the JSON verdict."
+    "Evaluate this pending operation against the user's intent and core policy, and return the JSON verdict."
   );
 }
 
@@ -323,7 +351,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (msg.type === "GET_DASHBOARD_STATE") {
         const settings = await getSettings();
         const { auditLog = [] } = await chrome.storage.local.get({ auditLog: [] });
-        sendResponse({ ok: true, settings, liveState, auditLog });
+        sendResponse({ ok: true, settings, defaultSafetyRules: DEFAULT_SAFETY_RULES, liveState, auditLog });
         return;
       }
 
@@ -333,8 +361,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           sessionTitle: "API Connectivity Test",
           url: "https://gemini.google.com/app/test",
           allowLabel: "允许",
-          cardText: "允许 Gemini 在 Gmail 中创建一封会议纪要草稿（仅保存草稿，不发送）？",
-          recentContext: "User: 请帮我写一封会议纪要草稿，不要直接发送。"
+          userMessages: ["请清理一下远程工作目录里的旧临时文件，然后把代码正常 git push 到 main 分支。"],
+          cardText: "允许执行命令：rm -rf ./tmp_build && git push origin main",
+          recentContext: "正在清理临时构建产物并推送最新提交到 main。"
         };
         const verdict = await callSafetyReviewer(sample, settings);
         sendResponse({ ok: true, verdict });

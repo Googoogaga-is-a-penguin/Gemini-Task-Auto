@@ -5,6 +5,22 @@
   const FLAG_ICON_SELECTOR = 'mat-icon[fonticon="flag"], mat-icon[data-mat-icon-name="flag"]';
   const PRIMARY_ALLOW_BTN_SELECTOR = "gem-button.primary-button button";
 
+  // Selectors for user messages on Gemini (covers standard & unified task layouts)
+  const USER_QUERY_SELECTORS = [
+    "user-query .query-text",
+    "user-query .user-query-bubble-with-background",
+    "user-query",
+    '[data-test-id*="user-query"]',
+    ".user-query-container"
+  ];
+
+  // Selectors for assistant / model response turns
+  const MODEL_RESPONSE_SELECTORS = [
+    "model-response .model-response-text",
+    "model-response message-content",
+    "model-response"
+  ];
+
   let settings = null;
   let pollTimer = null;
   let scanBusy = false;
@@ -36,6 +52,13 @@
     return r.width > 0 && r.height > 0;
   }
 
+  function isVisibleFlag(iconEl) {
+    const st = window.getComputedStyle(iconEl);
+    if (st.display === "none" || st.visibility === "hidden") return false;
+    const r = iconEl.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  }
+
   function getSessions() {
     const items = document.querySelectorAll(SESSION_ITEM_SELECTOR);
     const sessions = [];
@@ -63,13 +86,6 @@
     return sessions;
   }
 
-  function isVisibleFlag(iconEl) {
-    const st = window.getComputedStyle(iconEl);
-    if (st.display === "none" || st.visibility === "hidden") return false;
-    const r = iconEl.getBoundingClientRect();
-    return r.width > 0 && r.height > 0;
-  }
-
   function openSessionById(conversationId) {
     const item = document.querySelector(`${SESSION_ITEM_SELECTOR}[data-conversation-id="${CSS.escape(conversationId)}"]`);
     if (!item) return false;
@@ -78,6 +94,46 @@
     link.scrollIntoView({ block: "nearest", behavior: "instant" });
     link.click();
     return true;
+  }
+
+  function extractUserMessages() {
+    const messages = [];
+    const seen = new Set();
+
+    for (const sel of USER_QUERY_SELECTORS) {
+      const nodes = document.querySelectorAll(sel);
+      if (!nodes.length) continue;
+
+      for (const node of nodes) {
+        // Skip anything inside the sidebar
+        if (node.closest("nav, aside, gem-nav-list-item")) continue;
+        const text = (node.innerText || node.textContent || "").replace(/\s+/g, " ").trim();
+        if (!text || seen.has(text)) continue;
+        seen.add(text);
+        messages.push(text.slice(0, 1000));
+      }
+
+      if (messages.length > 0) break;
+    }
+
+    // Keep the most recent 12 user messages so full user intent is always preserved
+    return messages.slice(-12);
+  }
+
+  function extractRecentAssistantContext() {
+    for (const sel of MODEL_RESPONSE_SELECTORS) {
+      const nodes = document.querySelectorAll(sel);
+      if (!nodes.length) continue;
+      const recent = Array.from(nodes)
+        .slice(-2)
+        .map((n) => (n.innerText || n.textContent || "").replace(/\s+/g, " ").trim())
+        .filter(Boolean)
+        .join("\n---\n");
+      if (recent) return recent.slice(-2500);
+    }
+
+    const mainEl = document.querySelector("main") || document.body;
+    return (mainEl.innerText || "").replace(/\s+/g, " ").trim().slice(-2500);
   }
 
   function findAllowAndCancelButtons() {
@@ -151,8 +207,8 @@
     const allowLabel = (found.allowBtn.innerText || found.allowBtn.textContent || "允许").trim();
     const cancelLabel = found.cancelBtn ? (found.cancelBtn.innerText || found.cancelBtn.textContent || "取消").trim() : "";
     const cardText = (found.cardContainer?.innerText || "").replace(/\s+/g, " ").trim().slice(0, 2000);
-    const mainEl = document.querySelector("main") || document.body;
-    const recentContext = (mainEl.innerText || "").trim().slice(-3000);
+    const userMessages = extractUserMessages();
+    const recentContext = extractRecentAssistantContext();
     const url = window.location.href;
     const fingerprint = hashStr(`${url}|${allowLabel}|${cardText}`);
 
@@ -164,6 +220,7 @@
       allowLabel,
       cancelLabel,
       cardText,
+      userMessages,
       recentContext,
       _allowBtn: found.allowBtn,
       _cancelBtn: found.cancelBtn
@@ -271,6 +328,7 @@
           mode: "direct",
           outcome: "dry_run_approve_direct",
           sessionTitle: pending.sessionTitle,
+          userMessagesCount: pending.userMessages.length,
           cardText: pending.cardText.slice(0, 300)
         });
         return "dry_run_approve_direct";
@@ -285,6 +343,7 @@
         mode: "direct",
         outcome: "approved_direct",
         sessionTitle: pending.sessionTitle,
+        userMessagesCount: pending.userMessages.length,
         cardText: pending.cardText.slice(0, 300)
       });
       return "approved_direct";
@@ -305,6 +364,7 @@
         mode: "review",
         outcome: `dry_run_${verdict.decision}`,
         sessionTitle: pending.sessionTitle,
+        userMessagesCount: pending.userMessages.length,
         cardText: pending.cardText.slice(0, 300),
         verdict
       });
@@ -321,6 +381,7 @@
         mode: "review",
         outcome: "approved_reviewed",
         sessionTitle: pending.sessionTitle,
+        userMessagesCount: pending.userMessages.length,
         cardText: pending.cardText.slice(0, 300),
         verdict
       });
@@ -339,6 +400,7 @@
         mode: "review",
         outcome: sent ? "steered" : "steer_failed",
         sessionTitle: pending.sessionTitle,
+        userMessagesCount: pending.userMessages.length,
         cardText: pending.cardText.slice(0, 300),
         verdict
       });
@@ -352,6 +414,7 @@
       mode: "review",
       outcome: "rejected_left_for_human",
       sessionTitle: pending.sessionTitle,
+      userMessagesCount: pending.userMessages.length,
       cardText: pending.cardText.slice(0, 300),
       verdict
     });
@@ -370,13 +433,11 @@
         return { sessionsCount: sessions.length, hasPending: Boolean(pending), action: "disabled" };
       }
 
-      // 1. If the currently open session has a pending Allow card, handle it immediately
       if (pending && !handledFingerprints.has(pending.fingerprint)) {
         const outcome = await processPending(pending);
         return { sessionsCount: sessions.length, hasPending: true, outcome };
       }
 
-      // 2. Otherwise, check if any other sidebar session has the `flag` icon and click into it
       const flaggedOther = sessions.find((s) => s.hasFlag && !s.isActive);
       if (flaggedOther && Date.now() - lastSessionSwitchAt > 3500) {
         lastSessionSwitchAt = Date.now();

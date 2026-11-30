@@ -104,10 +104,11 @@ function renderLive(state) {
   if (!live.pending) {
     pb.innerHTML = '<span class="muted">No pending Allow confirmation detected on the active Gemini tab.</span>';
   } else {
+    const histCount = Array.isArray(live.pending.userMessages) ? live.pending.userMessages.length : 0;
     const v = live.lastDecision
       ? `<div style="margin-top:8px;"><strong>AI Verdict:</strong> ${live.lastDecision.decision} (${live.lastDecision.risk_level}) — ${live.lastDecision.reason}</div>`
       : "";
-    pb.innerHTML = `<div><strong>${live.pending.sessionTitle}</strong> [${live.pending.allowLabel}]</div><div style="margin-top:6px;">${live.pending.cardText}</div>${v}`;
+    pb.innerHTML = `<div><strong>${live.pending.sessionTitle}</strong> [${live.pending.allowLabel}] <span class="muted">(Captured ${histCount} user messages)</span></div><div style="margin-top:6px;">${live.pending.cardText}</div>${v}`;
   }
 
   const body = document.getElementById("auditBody");
