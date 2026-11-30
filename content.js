@@ -5,21 +5,8 @@
   const FLAG_ICON_SELECTOR = 'mat-icon[fonticon="flag"], mat-icon[data-mat-icon-name="flag"]';
   const PRIMARY_ALLOW_BTN_SELECTOR = "gem-button.primary-button button";
 
-  // Selectors for user messages on Gemini (covers standard & unified task layouts)
-  const USER_QUERY_SELECTORS = [
-    "user-query .query-text",
-    "user-query .user-query-bubble-with-background",
-    "user-query",
-    '[data-test-id*="user-query"]',
-    ".user-query-container"
-  ];
-
-  // Selectors for assistant / model response turns
-  const MODEL_RESPONSE_SELECTORS = [
-    "model-response .model-response-text",
-    "model-response message-content",
-    "model-response"
-  ];
+  // Exact Gemini turn elements (verified from live DOM)
+  const TURN_SELECTOR = "user-query, model-response";
 
   let settings = null;
   let pollTimer = null;
@@ -96,40 +83,62 @@
     return true;
   }
 
-  function extractUserMessages() {
-    const messages = [];
-    const seen = new Set();
-
-    for (const sel of USER_QUERY_SELECTORS) {
-      const nodes = document.querySelectorAll(sel);
-      if (!nodes.length) continue;
-
-      for (const node of nodes) {
-        // Skip anything inside the sidebar
-        if (node.closest("nav, aside, gem-nav-list-item")) continue;
-        const text = (node.innerText || node.textContent || "").replace(/\s+/g, " ").trim();
-        if (!text || seen.has(text)) continue;
-        seen.add(text);
-        messages.push(text.slice(0, 1000));
-      }
-
-      if (messages.length > 0) break;
+  function extractUserQueryText(userQueryEl) {
+    // Prefer exact <p class="query-text-line"> lines to avoid .cdk-visually-hidden duplicate label ("你说 ...")
+    const lines = Array.from(userQueryEl.querySelectorAll("p.query-text-line"))
+      .map((p) => (p.innerText || p.textContent || "").trim())
+      .filter(Boolean);
+    if (lines.length > 0) {
+      return lines.join("\n");
     }
+    // Fallback: clone .query-text and strip screen-reader-only h5
+    const qt = userQueryEl.querySelector(".query-text");
+    if (qt) {
+      const clone = qt.cloneNode(true);
+      clone.querySelectorAll(".cdk-visually-hidden, .screen-reader-user-query-label").forEach((el) => el.remove());
+      return (clone.innerText || clone.textContent || "").replace(/\s+/g, " ").trim();
+    }
+    return "";
+  }
 
-    // Keep the most recent 12 user messages so full user intent is always preserved
+  function extractModelResponseText(modelRespEl) {
+    const md = modelRespEl.querySelector("message-content .markdown-main-panel, message-content");
+    const body = md ? (md.innerText || md.textContent || "").trim() : "";
+    const thinking = modelRespEl.querySelector("spark-thinking-steps .thinking-header");
+    const thinkText = thinking ? (thinking.innerText || thinking.textContent || "").trim() : "";
+    if (body) return body;
+    return thinkText;
+  }
+
+  function extractUserMessages() {
+    const nodes = document.querySelectorAll("user-query");
+    const messages = [];
+    for (const node of nodes) {
+      if (node.closest("nav, aside, gem-nav-list-item")) continue;
+      const text = extractUserQueryText(node);
+      if (text) messages.push(text.slice(0, 1200));
+    }
     return messages.slice(-12);
   }
 
   function extractRecentAssistantContext() {
-    for (const sel of MODEL_RESPONSE_SELECTORS) {
-      const nodes = document.querySelectorAll(sel);
-      if (!nodes.length) continue;
-      const recent = Array.from(nodes)
-        .slice(-2)
-        .map((n) => (n.innerText || n.textContent || "").replace(/\s+/g, " ").trim())
-        .filter(Boolean)
-        .join("\n---\n");
-      if (recent) return recent.slice(-2500);
+    const turns = Array.from(document.querySelectorAll(TURN_SELECTOR))
+      .filter((el) => !el.closest("nav, aside, gem-nav-list-item"))
+      .slice(-6);
+
+    const formatted = [];
+    for (const el of turns) {
+      const tag = el.tagName.toLowerCase();
+      if (tag === "user-query") {
+        const t = extractUserQueryText(el);
+        if (t) formatted.push(`[User]: ${t.slice(0, 600)}`);
+      } else if (tag === "model-response") {
+        const t = extractModelResponseText(el);
+        if (t) formatted.push(`[Gemini]: ${t.slice(0, 800)}`);
+      }
+    }
+    if (formatted.length > 0) {
+      return formatted.join("\n\n").slice(-3500);
     }
 
     const mainEl = document.querySelector("main") || document.body;
