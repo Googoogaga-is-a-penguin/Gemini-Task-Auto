@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gemini Task Auto — Background Daemon Dashboard</title>
+  <link rel="stylesheet" href="dashboard.css" />
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <img src="icons/icon48.png" alt="Logo" />
+      <div>
+        <h1>Gemini Task Auto — Background Daemon</h1>
+        <div class="sub">零 Playwright 原生隔离浏览器 · 纯净窗口一次登录 · 后台持久化静默运行</div>
+      </div>
+      <span id="statusPill" class="pill">Auto: OFF</span>
+      <span id="browserPill" class="pill">Browser: Stopped</span>
+      <span id="authPill" class="pill">Auth: Checking</span>
+      <span id="modePill" class="pill">review · opencode_go</span>
+    </div>
+    <div class="controls">
+      <button id="toggleBtn" class="success">Enable Auto-Monitor</button>
+      <button id="scanBtn" class="primary">Scan Now</button>
+      <button id="testApiBtn">Test LLM API</button>
+    </div>
+  </header>
+
+  <div id="loginBanner" class="banner hidden">
+    <div>
+      <strong>需要登录 Google 账号：</strong>
+      点击右侧按钮会启动一个<strong>100% 纯净的原生浏览器窗口</strong>（无 Playwright、无 CDP、无自动化标记，不会被 Google 拦截），使用独立配置目录完成一次登录；登录完成后关闭窗口或点击“转入后台隐藏运行”，凭证将持久化并在后台持续工作。
+    </div>
+    <button id="bannerLoginBtn" class="warning">打开纯净登录窗口</button>
+  </div>
+
+  <nav class="tabs">
+    <button class="active" data-tab="overview">Overview &amp; Sessions</button>
+    <button data-tab="settings">API, Browser &amp; Safety Settings</button>
+    <button data-tab="audit">Audit Log</button>
+  </nav>
+
+  <main>
+    <section id="tab-overview" class="tab-panel active">
+      <div class="card browser-card">
+        <div class="row between">
+          <div>
+            <h2>Background Browser Control (原生独立浏览器)</h2>
+            <div id="browserMeta" class="muted">State: stopped · Profile: local persistent</div>
+          </div>
+          <div class="controls">
+            <button id="loginBrowserBtn" class="warning">打开纯净登录窗口 (无检测)</button>
+            <button id="bgBrowserBtn" class="primary">隐藏到后台运行</button>
+            <button id="snapshotBtn">查看后台截图</button>
+            <button id="restartBrowserBtn">重启浏览器</button>
+          </div>
+        </div>
+        <div id="errorBox" class="error-box hidden"></div>
+        <div id="snapshotWrap" class="snapshot-wrap hidden">
+          <div class="row between">
+            <span class="muted">后台隐藏浏览器实时画面快照</span>
+            <button id="closeSnapshotBtn">关闭预览</button>
+          </div>
+          <img id="snapshotImg" alt="Background browser snapshot" />
+        </div>
+      </div>
+
+      <div class="grid" style="margin-top: 16px;">
+        <div class="card">
+          <h2>Pending Confirmation &amp; Manual Override</h2>
+          <div id="pendingBox" class="muted">No pending Allow confirmation detected in the background browser.</div>
+          <div class="row">
+            <button id="approveBtn" class="success">Approve (Click 允许/Allow)</button>
+            <button id="cancelBtn" class="danger">Cancel / Deny</button>
+          </div>
+          <div class="row">
+            <input id="steerInput" placeholder="Send a manual steering prompt to the active Gemini session..." />
+            <button id="steerBtn" class="primary">Send Steer</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Gemini Sidebar Sessions</h2>
+          <p id="scanMeta" class="muted">Last scan: never</p>
+          <div id="sessionsList" class="sessions-list">
+            <span class="muted">Waiting for background browser to sync sidebar sessions...</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-settings" class="tab-panel">
+      <div class="grid">
+        <div class="card">
+          <h2>Behavior &amp; Safety Policy</h2>
+          <label class="field">Operating Mode
+            <select id="cfgMode">
+              <option value="review">review — Call LLM API first (approve / steer / reject)</option>
+              <option value="direct">direct — Auto-click 允许/Allow without LLM API</option>
+            </select>
+          </label>
+          <div class="row">
+            <label class="field flex1">Poll Interval (ms) <input id="cfgPollMs" type="number" min="1000" step="500" /></label>
+            <label class="field flex1">Click Delay (ms) <input id="cfgDelayMs" type="number" min="0" step="100" /></label>
+          </div>
+          <label class="field">Max Auto-Approve Risk (review mode)
+            <select id="cfgMaxRisk">
+              <option value="low">low (recommended)</option>
+              <option value="medium">medium</option>
+            </select>
+          </label>
+          <label class="check"><input type="checkbox" id="cfgDryRun" /> Dry Run (log only, do not click)</label>
+          <label class="check"><input type="checkbox" id="cfgCancelSteer" /> Click Cancel/Deny before sending a steering prompt</label>
+          <label class="check"><input type="checkbox" id="cfgFailOpen" /> Fail-open on API error (unsafe — keep unchecked)</label>
+          <label class="field">Custom Safety Rules (one per line)
+            <textarea id="cfgRules" rows="4"></textarea>
+          </label>
+          <label class="field">Allow Button Labels (comma-separated)
+            <input id="cfgAllowLabels" />
+          </label>
+
+          <div class="subcard">
+            <h3>Native Browser Settings (本机原生浏览器)</h3>
+            <label class="field">Preferred Browser
+              <select id="cfgChannel">
+                <option value="auto">auto (Chrome → Edge → Brave → Chromium)</option>
+                <option value="chrome">Google Chrome</option>
+                <option value="msedge">Microsoft Edge</option>
+                <option value="brave">Brave Browser</option>
+                <option value="chromium">Chromium</option>
+              </select>
+            </label>
+            <label class="field">Custom Browser Executable Path (optional, overrides auto-detect)
+              <input id="cfgExecPath" placeholder="留空自动探测，或填入 chrome.exe / Google Chrome 完整路径" />
+            </label>
+            <label class="field">Gemini URL <input id="cfgGeminiUrl" placeholder="https://gemini.google.com/app" /></label>
+            <label class="check"><input type="checkbox" id="cfgAutoResume" /> 关闭纯净登录窗口后自动切换为后台隐藏运行</label>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>LLM API Configuration</h2>
+          <label class="field">Active Safety Reviewer Provider
+            <select id="cfgProvider">
+              <option value="opencode_go">OpenCode Go Subscription (opencode.ai/zen/go/v1)</option>
+              <option value="openai_compatible">User API Key — OpenAI Chat Completions API</option>
+            </select>
+          </label>
+
+          <div class="subcard">
+            <h3>1. OpenCode Go Subscription</h3>
+            <label class="field">OpenCode Go API Key <input id="ocKey" type="password" placeholder="Get from opencode.ai/auth" /></label>
+            <label class="field">Base URL <input id="ocUrl" placeholder="https://opencode.ai/zen/go/v1" /></label>
+            <label class="field">Model ID (bare ID, e.g. kimi-k2.7-code, deepseek-v4-pro) <input id="ocModel" /></label>
+            <label class="field">Session Header (x-opencode-session) <input id="ocSession" /></label>
+          </div>
+
+          <div class="subcard">
+            <h3>2. OpenAI-Compatible Chat Completions API</h3>
+            <label class="field">API Key <input id="oaiKey" type="password" placeholder="sk-..." /></label>
+            <label class="field">Base URL <input id="oaiUrl" placeholder="https://api.openai.com/v1" /></label>
+            <label class="field">Model <input id="oaiModel" placeholder="gpt-4o-mini" /></label>
+          </div>
+
+          <button id="saveBtn" class="primary">Save All Settings</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-audit" class="tab-panel">
+      <div class="card">
+        <div class="row between">
+          <h2>Audit Log</h2>
+          <button id="clearAuditBtn" class="danger">Clear Log</button>
+        </div>
+        <table>
+          <thead>
+            <tr><th>Time</th><th>Session</th><th>Outcome</th><th>AI Verdict</th><th>Details</th></tr>
+          </thead>
+          <tbody id="auditBody">
+            <tr><td colspan="5" class="muted">No audit entries yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast"></div>
+  <script src="dashboard.js"></script>
+</body>
+</html>

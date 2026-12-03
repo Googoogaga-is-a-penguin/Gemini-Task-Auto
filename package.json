@@ -1,0 +1,18 @@
+{
+  "name": "gemini-task-auto",
+  "version": "2.0.0",
+  "description": "Gemini Task Auto — Chrome Extension + standalone hideable background browser daemon with zero-Playwright clean native login, persistent credentials, AI safety review, and local Web Dashboard.",
+  "private": true,
+  "type": "commonjs",
+  "main": "daemon/index.js",
+  "scripts": {
+    "login": "node daemon/login.js",
+    "start": "node daemon/index.js",
+    "start:auto": "node daemon/index.js --auto-enable",
+    "test": "node daemon/test/smoke.test.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "license": "MIT"
+}
