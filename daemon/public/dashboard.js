@@ -39,6 +39,7 @@ document.querySelectorAll("nav.tabs button").forEach((btn) => {
 function populateSettingsForm(s) {
   document.getElementById("cfgMode").value = s.mode;
   document.getElementById("cfgPollMs").value = s.pollIntervalMs;
+  document.getElementById("cfgRefreshMs").value = s.refreshIntervalMs ?? 60000;
   document.getElementById("cfgDelayMs").value = s.clickDelayMs;
   document.getElementById("cfgMaxRisk").value = s.safety.maxAutoApproveRisk;
   document.getElementById("cfgDryRun").checked = Boolean(s.dryRun);
@@ -129,8 +130,10 @@ function renderLive(state) {
     errBox.classList.add("hidden");
   }
 
+  const lastScanStr = live.lastScanAt ? new Date(live.lastScanAt).toLocaleTimeString() : "never";
+  const lastRefreshStr = live.lastRefreshAt ? new Date(live.lastRefreshAt).toLocaleTimeString() : "never";
   document.getElementById("scanMeta").textContent =
-    `Last scan: ${live.lastScanAt ? new Date(live.lastScanAt).toLocaleTimeString() : "never"}`;
+    `Last scan: ${lastScanStr} · Last page reload: ${lastRefreshStr}`;
 
   const list = document.getElementById("sessionsList");
   list.innerHTML = "";
@@ -240,6 +243,13 @@ document.getElementById("loginBrowserBtn").onclick = openCleanLogin;
 document.getElementById("bannerLoginBtn").onclick = openCleanLogin;
 document.getElementById("bgBrowserBtn").onclick = switchToBackground;
 
+document.getElementById("refreshBrowserBtn").onclick = async () => {
+  toast("正在刷新后台 Gemini 页面以同步最新对话列表...");
+  const res = await api("/api/browser/refresh", { method: "POST" });
+  toast(res?.ok ? "已触发页面刷新，稍后自动同步对话列表" : `刷新失败: ${res?.error}`);
+  setTimeout(() => refresh(false), 2600);
+};
+
 document.getElementById("restartBrowserBtn").onclick = async () => {
   toast("正在重启后台浏览器...");
   const res = await api("/api/browser/restart", { method: "POST" });
@@ -318,6 +328,8 @@ document.getElementById("saveBtn").onclick = async () => {
   const updated = structuredClone(currentSettings);
   updated.mode = document.getElementById("cfgMode").value;
   updated.pollIntervalMs = Math.max(1000, Number(document.getElementById("cfgPollMs").value) || 3000);
+  const rawRefresh = Number(document.getElementById("cfgRefreshMs").value);
+  updated.refreshIntervalMs = Number.isFinite(rawRefresh) && rawRefresh > 0 ? Math.max(10000, rawRefresh) : 0;
   updated.clickDelayMs = Math.max(0, Number(document.getElementById("cfgDelayMs").value) || 400);
   updated.dryRun = document.getElementById("cfgDryRun").checked;
   updated.cancelBeforeSteer = document.getElementById("cfgCancelSteer").checked;

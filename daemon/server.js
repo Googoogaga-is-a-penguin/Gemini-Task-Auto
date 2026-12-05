@@ -129,6 +129,11 @@ function createDashboardServer({ store, worker }) {
         return sendJson(res, 200, { ok: true, liveState });
       }
 
+      if (pathname === "/api/browser/refresh" && method === "POST") {
+        const result = await worker.refreshPage();
+        return sendJson(res, 200, { ok: true, result, liveState: worker.getLiveState() });
+      }
+
       if (pathname === "/api/browser/screenshot" && method === "GET") {
         const png = await worker.takeScreenshot();
         res.writeHead(200, {

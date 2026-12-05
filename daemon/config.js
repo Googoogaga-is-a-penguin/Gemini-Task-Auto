@@ -19,6 +19,7 @@ const DEFAULT_SETTINGS = {
   mode: "review", // "review" | "direct"
   dryRun: false,
   pollIntervalMs: 3000,
+  refreshIntervalMs: 60000, // Periodic Page.reload to fetch new sidebar conversations (0 = disabled)
   clickDelayMs: 400,
   cancelBeforeSteer: true,
   allowLabels: ["允许", "allow", "approve", "confirm", "allow once", "yes, allow", "同意", "确认", "批准"],

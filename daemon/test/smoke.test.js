@@ -97,6 +97,9 @@ function createMockCdpServer() {
           const mid = Math.floor(reply.length / 2);
           socket.write(buildServerWsFrame(0x1, reply.slice(0, mid), false));
           socket.write(buildServerWsFrame(0x0, reply.slice(mid), true));
+        } else if (msg.method === "Page.reload") {
+          const reply = Buffer.from(JSON.stringify({ id: msg.id, result: {} }), "utf8");
+          socket.write(buildServerWsFrame(0x1, reply, true));
         } else if (msg.method === "Page.captureScreenshot") {
           // Test >65KB 64-bit extended frame length
           const fakePng = Buffer.alloc(70000, 0x41).toString("base64");
@@ -151,6 +154,8 @@ async function runTests() {
       await client.connect(`ws://127.0.0.1:${cdpPort}/devtools/page/test`);
       const evalRes = await client.evaluate(() => 42);
       assert.equal(evalRes.ok, true);
+      const reloadRes = await client.reload(false);
+      assert.deepEqual(reloadRes, {});
       const shot = await client.captureScreenshot();
       assert.equal(shot.length, 70000);
       client.close();

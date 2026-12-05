@@ -51,6 +51,7 @@
           <div class="controls">
             <button id="loginBrowserBtn" class="warning">打开纯净登录窗口 (无检测)</button>
             <button id="bgBrowserBtn" class="primary">隐藏到后台运行</button>
+            <button id="refreshBrowserBtn">刷新页面</button>
             <button id="snapshotBtn">查看后台截图</button>
             <button id="restartBrowserBtn">重启浏览器</button>
           </div>
@@ -101,6 +102,7 @@
           </label>
           <div class="row">
             <label class="field flex1">Poll Interval (ms) <input id="cfgPollMs" type="number" min="1000" step="500" /></label>
+            <label class="field flex1">Page Refresh Interval (ms, 0=关闭) <input id="cfgRefreshMs" type="number" min="0" step="5000" /></label>
             <label class="field flex1">Click Delay (ms) <input id="cfgDelayMs" type="number" min="0" step="100" /></label>
           </div>
           <label class="field">Max Auto-Approve Risk (review mode)

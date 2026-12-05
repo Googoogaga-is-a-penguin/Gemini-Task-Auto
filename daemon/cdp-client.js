@@ -345,6 +345,10 @@ class CDPClient extends EventEmitter {
     return await this.send("Page.navigate", { url }, timeoutMs);
   }
 
+  async reload(ignoreCache = false, timeoutMs = 30000) {
+    return await this.send("Page.reload", { ignoreCache: Boolean(ignoreCache) }, timeoutMs);
+  }
+
   async captureScreenshot(timeoutMs = 20000) {
     const res = await this.send("Page.captureScreenshot", { format: "png" }, timeoutMs);
     if (!res?.data) throw new Error("Empty screenshot data from CDP");

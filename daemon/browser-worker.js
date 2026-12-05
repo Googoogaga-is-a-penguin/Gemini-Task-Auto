@@ -74,6 +74,7 @@ class NativeBrowserWorker {
     this.lifecycleBusy = false;
     this.shuttingDown = false;
     this.lastSessionSwitchAt = 0;
+    this.lastRefreshAt = Date.now();
     this.handledFingerprints = new Set();
 
     this.liveState = {
@@ -89,6 +90,7 @@ class NativeBrowserWorker {
       pending: null,
       lastDecision: null,
       lastScanAt: null,
+      lastRefreshAt: null,
       lastError: null
     };
   }
@@ -299,6 +301,8 @@ class NativeBrowserWorker {
       this.liveState.mode = "background";
       this.liveState.headless = true;
       this.liveState.authStatus = "checking";
+      this.lastRefreshAt = Date.now();
+      this.liveState.lastRefreshAt = new Date(this.lastRefreshAt).toISOString();
 
       this.restartPolling();
       setTimeout(() => {
@@ -545,6 +549,29 @@ class NativeBrowserWorker {
         }
       }
 
+      // Periodic page reload when idle so newly created conversations / flags appear in sidebar
+      const refreshMs = Number(settings.refreshIntervalMs);
+      const hasUnhandledPending = Boolean(dom.pending && !this.handledFingerprints.has(dom.pending.fingerprint));
+      if (
+        !forceAction &&
+        refreshMs >= 10000 &&
+        dom.authStatus === "logged_in" &&
+        !hasUnhandledPending &&
+        Date.now() - this.lastSessionSwitchAt > 5000 &&
+        Date.now() - this.lastRefreshAt >= refreshMs
+      ) {
+        this.lastRefreshAt = Date.now();
+        this.liveState.lastRefreshAt = new Date(this.lastRefreshAt).toISOString();
+        this.log(`Periodic page reload (${refreshMs}ms interval) to refresh latest conversation list...`);
+        await cdp.reload(false);
+        return {
+          authStatus: dom.authStatus,
+          sessionsCount: dom.sessions.length,
+          hasPending: Boolean(dom.pending),
+          action: "reloaded"
+        };
+      }
+
       return {
         authStatus: dom.authStatus,
         sessionsCount: dom.sessions.length,
@@ -631,6 +658,18 @@ class NativeBrowserWorker {
       setTimeout(() => this.scanCycle(false).catch(() => {}), 800);
     }
     return { sent };
+  }
+
+  async refreshPage() {
+    const cdp = await this.ensureCdp();
+    this.lastRefreshAt = Date.now();
+    this.liveState.lastRefreshAt = new Date(this.lastRefreshAt).toISOString();
+    this.log("Manual page reload requested to refresh conversation list.");
+    await cdp.reload(false);
+    setTimeout(() => {
+      this.scanCycle(false).catch(() => {});
+    }, 2500);
+    return { reloaded: true, lastRefreshAt: this.liveState.lastRefreshAt };
   }
 
   async takeScreenshot() {
